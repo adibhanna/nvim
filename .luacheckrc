@@ -17,6 +17,7 @@ ignore = {
 -- Read-only globals
 read_globals = {
     "vim",
+    "Snacks",
 }
 
 -- Specific rules for test files

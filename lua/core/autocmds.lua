@@ -1,25 +1,28 @@
 local api = vim.api
 
 -- don't auto comment new line
-api.nvim_create_autocmd("BufEnter", { command = [[set formatoptions-=cro]] })
+api.nvim_create_autocmd(
+  "BufEnter",
+  { command = [[setlocal formatoptions-=c formatoptions-=r formatoptions-=o]] }
+)
 
 -- wrap words "softly" (no carriage return) in mail buffer
 api.nvim_create_autocmd("Filetype", {
   pattern = "mail",
   callback = function()
-    vim.opt.textwidth = 0
-    vim.opt.wrapmargin = 0
-    vim.opt.wrap = true
-    vim.opt.linebreak = true
-    vim.opt.columns = 80
-    vim.opt.colorcolumn = "80"
+    vim.opt_local.textwidth = 0
+    vim.opt_local.wrapmargin = 0
+    vim.opt_local.wrap = true
+    vim.opt_local.linebreak = true
+    vim.opt_local.colorcolumn = "80"
   end,
 })
 
 -- Highlight on yank
 api.nvim_create_autocmd("TextYankPost", {
   callback = function()
-    vim.hl.on_yank()
+    local highlight = vim.hl.hl_op or vim.hl.on_yank
+    highlight()
   end,
 })
 
@@ -39,20 +42,20 @@ api.nvim_create_autocmd("BufReadPost", {
 local cursorGrp = api.nvim_create_augroup("CursorLine", { clear = true })
 api.nvim_create_autocmd({ "InsertLeave", "WinEnter" }, {
   pattern = "*",
-  command = "set cursorline",
+  command = "setlocal cursorline",
   group = cursorGrp,
 })
 api.nvim_create_autocmd(
   { "InsertEnter", "WinLeave" },
-  { pattern = "*", command = "set nocursorline", group = cursorGrp }
+  { pattern = "*", command = "setlocal nocursorline", group = cursorGrp }
 )
 
 -- Enable spell checking for certain file types
 api.nvim_create_autocmd({ "BufRead", "BufNewFile" }, {
   pattern = { "*.txt", "*.md", "*.tex" },
   callback = function()
-    vim.opt.spell = true
-    vim.opt.spelllang = "en"
+    vim.opt_local.spell = true
+    vim.opt_local.spelllang = "en"
   end,
 })
 
@@ -76,7 +79,7 @@ api.nvim_create_autocmd("FileType", {
   },
   callback = function(event)
     vim.bo[event.buf].buflisted = false
-    vim.keymap.set("n", "q", "<cmd>close<cr>", { buffer = event.buf, silent = true })
+    vim.keymap.set("n", "q", "<cmd>close<cr>", { buf = event.buf, silent = true })
   end,
 })
 
@@ -96,11 +99,13 @@ api.nvim_create_autocmd("FileType", {
   end,
 })
 
--- Check for external file changes (works with Claude Code)
-api.nvim_create_autocmd({ "FocusGained", "BufEnter" }, { -- CursorHold
-  callback = function()
-    if vim.fn.mode() ~= "c" then
-      vim.cmd("checktime")
-    end
-  end,
-})
+-- 0.13 watches files automatically when 'autoread' is set.
+if vim.fn.has("nvim-0.13") == 0 then
+  api.nvim_create_autocmd({ "FocusGained", "BufEnter" }, {
+    callback = function()
+      if vim.fn.mode() ~= "c" then
+        vim.cmd("checktime")
+      end
+    end,
+  })
+end

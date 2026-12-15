@@ -50,16 +50,29 @@ return {
 
             -- Other
             rust = { "rustfmt" },
+            zig = { "zigfmt" },
         },
         default_format_opts = {
             lsp_format = "fallback",
         },
-        format_on_save = {
-            timeout_ms = 500,
-            lsp_format = "fallback",
-        },
+        format_on_save = function(buf)
+            if not vim.g.disable_autoformat and not vim.b[buf].disable_autoformat then
+                return { timeout_ms = 500 }
+            end
+        end,
     },
     init = function()
+        local function toggle(scope, name)
+            scope.disable_autoformat = not scope.disable_autoformat
+            local state = scope.disable_autoformat and "disabled" or "enabled"
+            vim.notify("Format on save " .. state .. " (" .. name .. ")")
+        end
+        vim.keymap.set("n", "<leader>uf", function()
+            toggle(vim.b, "buffer")
+        end, { desc = "Toggle Format on Save (Buffer)" })
+        vim.keymap.set("n", "<leader>uF", function()
+            toggle(vim.g, "global")
+        end, { desc = "Toggle Format on Save (Global)" })
         vim.o.formatexpr = "v:lua.require'conform'.formatexpr()"
     end,
 }

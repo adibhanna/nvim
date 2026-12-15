@@ -4,32 +4,20 @@ return {
     "f-person/auto-dark-mode.nvim",
     opts = {
       update_interval = 1000,
-      set_dark_mode = function()
-        -- vim.cmd([[colorscheme flexoki-dark]])
-        require("yukinord").setup({ style = "dark" })
-        vim.cmd([[colorscheme gruvbox-material]])
-        -- vim.cmd([[colorscheme yukinord]])
-      end,
-      set_light_mode = function()
-        -- vim.cmd([[colorscheme flexoki-light]])
-        require("yukinord").setup({ style = "light" })
-        vim.cmd([[colorscheme github_light_default]])
-      end,
     },
   },
 
   -- ════════════════════════════════════════════════════════════════════════════
-  -- Yukinord (default)
+  -- Yukinord
   -- ════════════════════════════════════════════════════════════════════════════
   {
     "adibhanna/yukinord.nvim",
-    -- dir = "~/Developer/opensource/yukinord/neovim",
+    lazy = true,
     config = function()
       require("yukinord").setup({
         transparent = true,
         transparent_sidebar = true,
       })
-      -- vim.cmd("colorscheme yukinord")
     end,
   },
 
@@ -47,6 +35,7 @@ return {
       vim.g.gruvbox_material_float_style = "bright"
       vim.g.gruvbox_material_statusline_style = "mix"
       vim.g.gruvbox_material_cursor = "auto"
+      vim.cmd.colorscheme("gruvbox-material")
     end,
   },
 
@@ -55,7 +44,7 @@ return {
   -- ════════════════════════════════════════════════════════════════════════════
   {
     "adibhanna/forest-night.nvim",
-    priority = 1000,
+    lazy = true,
   },
 
   -- ════════════════════════════════════════════════════════════════════════════
@@ -63,7 +52,7 @@ return {
   -- ════════════════════════════════════════════════════════════════════════════
   {
     "catppuccin/nvim",
-    priority = 150,
+    lazy = true,
     name = "catppuccin",
     config = function()
       require("catppuccin").setup({
@@ -508,8 +497,7 @@ return {
   -- ════════════════════════════════════════════════════════════════════════════
   {
     "AlexvZyl/nordic.nvim",
-    lazy = false,
-    priority = 1000,
+    lazy = true,
     config = function()
       require("nordic").setup({
         bold_keywords = false,
@@ -538,8 +526,7 @@ return {
   {
     "projekt0n/github-nvim-theme",
     name = "github-theme",
-    lazy = false,
-    priority = 1000,
+    lazy = true,
     config = function()
       require("github-theme").setup({
         options = {
@@ -570,10 +557,10 @@ return {
     end,
   },
 
-  { "kepano/flexoki-neovim" },
+  { "kepano/flexoki-neovim", lazy = true },
   {
     "ellisonleao/gruvbox.nvim",
-    priority = 1000,
+    lazy = true,
     config = function()
       -- Default options:
       require("gruvbox").setup({
