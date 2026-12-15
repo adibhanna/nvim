@@ -1,6 +1,6 @@
 # Neovim Configuration
 
-A minimal, fast Neovim configuration for Neovim 0.12+ with lazy-loading, LSP support, and intuitive keybindings.
+Neovim 0.12+ configuration with native LSP, lazy-loaded plugins, and project commands for Go, Rust, Zig, and Swift. Tested on Neovim 0.13.
 
 ---
 
@@ -88,7 +88,7 @@ mv ~/.local/state/nvim ~/.local/state/nvim.bak
 mv ~/.cache/nvim ~/.cache/nvim.bak
 
 # Clone this config
-git clone <your-repo> ~/.config/nvim
+git clone https://github.com/adibhanna/nvim.git ~/.config/nvim
 
 # Start Neovim - plugins will auto-install on first launch
 nvim
@@ -129,7 +129,7 @@ Run these commands in Neovim after first launch:
 All checks should pass. Common fixes:
 - Missing CLI tools: `brew install <tool>`
 - Treesitter errors: `:TSUpdate`
-- LSP not working: `:LspInfo` and `:Mason`
+- LSP not working: `:checkhealth vim.lsp` and `:Mason`
 
 ---
 
@@ -139,11 +139,11 @@ All checks should pass. Common fixes:
 
 | Category | Tools |
 |----------|-------|
-| **LSP Servers** | lua_ls, gopls, zls, ts_ls, rust-analyzer, intelephense, bashls, pyright, cssls, html, jsonls, yamlls, sourcekit-lsp¹ |
+| **LSP Servers** | lua_ls, gopls, zls, ts_ls, rust_analyzer, bashls, pyright, cssls, html, jsonls, yamlls |
 | **Linters** | eslint_d, luacheck, golangci-lint, shellcheck, markdownlint, yamllint, jsonlint, htmlhint, stylelint, phpstan, ruff, mypy |
 | **Formatters** | stylua, goimports, prettier, black, isort, shfmt, pint |
 
-¹ sourcekit-lsp ships with Xcode (not managed by Mason).
+Mason starts installation during interactive startup. Check progress with `:Mason` and reopen files after the first install.
 
 ### Via Treesitter
 
@@ -163,6 +163,7 @@ Parsers for: bash, c, css, go, html, javascript, json, latex, lua, markdown, php
 │   │   ├── keymaps.lua      # Core keybindings
 │   │   ├── autocmds.lua     # Auto commands
 │   │   ├── lazy.lua         # Plugin manager bootstrap
+│   │   ├── runner.lua       # Project roots, terminals and quickfix
 │   │   └── utils.lua        # Utility functions
 │   └── plugins/
 │       ├── coding.lua       # Completion, treesitter
@@ -183,6 +184,7 @@ Parsers for: bash, c, css, go, html, javascript, json, latex, lua, markdown, php
 │   ├── html.lua
 │   ├── intelephense.lua
 │   ├── jsonls.lua
+│   ├── laravel_lsp.lua
 │   ├── lua_ls.lua
 │   ├── pyright.lua
 │   ├── rust_analyzer.lua
@@ -217,7 +219,7 @@ Parsers for: bash, c, css, go, html, javascript, json, latex, lua, markdown, php
 | `<Esc>` | Clear search highlight |
 | `jj` / `jk` | Exit insert mode |
 | `H` / `L` | Start/End of line |
-| `<S-h>` / `<S-l>` | Prev/Next buffer |
+| `<C-k>` (Insert, LSP attached) | Signature help |
 | `Q` | Delete buffer |
 | `K` | Hover documentation |
 | `s` | Flash jump |
@@ -295,6 +297,7 @@ Parsers for: bash, c, css, go, html, javascript, json, latex, lua, markdown, php
 | `<leader>gB` | Blame buffer |
 | `<leader>gR` | Reset buffer |
 | `<leader>gS` | Stage buffer |
+| `<leader>gz` | Stash picker |
 | `<leader>gi` | GitHub issues |
 | `<leader>gp` | GitHub PRs |
 
@@ -358,6 +361,8 @@ Parsers for: bash, c, css, go, html, javascript, json, latex, lua, markdown, php
 
 | Key | Action |
 |-----|--------|
+| `<leader>uf` | Toggle format on save for this buffer |
+| `<leader>uF` | Toggle format on save globally |
 | `<leader>us` | Toggle spelling |
 | `<leader>uw` | Toggle wrap |
 | `<leader>ur` | Toggle relative numbers |
@@ -390,7 +395,7 @@ Parsers for: bash, c, css, go, html, javascript, json, latex, lua, markdown, php
 |-----|--------|
 | `gd` | Definition |
 | `gD` | Declaration |
-| `gr` | References |
+| `grr` | References |
 | `gi` | Implementation |
 | `gy` | Type definition |
 
@@ -427,6 +432,10 @@ Parsers for: bash, c, css, go, html, javascript, json, latex, lua, markdown, php
 ---
 
 ## Language-Specific Commands
+
+Project terminals use the current file's nearest `go.mod`, `Cargo.toml`, or `build.zig`.
+On failure, `:GoBuild`, `:GoVet`, `:GoLint`, and `:CargoCheck` send diagnostics with file,
+line, and column numbers to the quickfix list. Use `:copen` or `<leader>dq` to review them.
 
 ### Go (`:help go.txt`)
 
@@ -508,11 +517,12 @@ Auto-installed via Mason:
 - **Lua:** lua_ls
 - **TypeScript:** ts_ls
 - **Python:** pyright
-- **PHP:** intelephense
 - **Bash:** bashls
-- **CSS/HTML/JSON/YAML:** vscode servers
+- **CSS/HTML/JSON/YAML:** cssls, html, jsonls, yamlls
 
-Not managed by Mason:
+Optional servers activate when their executables are on Neovim's PATH at startup.
+
+- **PHP:** install with `:MasonInstall intelephense` and restart. A license in `~/intelephense/license.txt` is optional.
 - **Swift / Objective-C:** sourcekit-lsp (ships with Xcode)
 - **Laravel:** laravel-lsp (installed via Composer, see below)
 
@@ -540,8 +550,7 @@ Config lives in `lsp/laravel_lsp.lua`. The filename must match the name passed t
 `vim.lsp.enable()` in `lua/plugins/lsp.lua` — `laravel_lsp` resolves to
 `lsp/laravel_lsp.lua`, so a hyphenated filename silently fails to load.
 
-It runs *alongside* intelephense rather than replacing it. intelephense handles general PHP
-intelligence (classes, methods, properties); laravel-lsp adds Laravel-aware completion for
+Intelephense handles PHP classes, methods, and properties. Laravel LSP adds completion for
 strings such as `config('…')`, `route('…')`, `view('…')` and `env('…')`, plus Blade
 directives. It boots the Laravel application, so it only works in a real Laravel project
 (one containing `artisan`).
@@ -562,9 +571,20 @@ config keys should appear. `:checkhealth vim.lsp` lists it as attached.
 | PHP | pint |
 | Shell | shfmt |
 
-Format on save is **enabled by default**.
+Format on save is **enabled by default**. Both the buffer and global settings must be
+enabled for automatic formatting. Manual formatting with `<leader>cf` always works.
 
 ## Linters (nvim-lint)
+
+Files are linted on read and save. After 750 ms of inactivity, only linters that read
+buffer contents run. Automatic linting skips missing tools and buffers over 1 MiB.
+
+| Key | Action |
+|-----|--------|
+| `<leader>ll` | Run linters manually, even when auto-lint is off |
+| `<leader>lL` | Toggle auto-lint in this buffer (`:LintToggle`) |
+| `<leader>lI` | Show configured, installed, and running linters (`:LintInfo`) |
+| `<leader>lC` | Clear lint diagnostics for this buffer |
 
 | Language | Linter |
 |----------|--------|
@@ -579,6 +599,23 @@ Format on save is **enabled by default**.
 
 ## Health Check
 
+If Mason's Luacheck fails with a const variable error under Lua 5.5, use a LuaJIT build.
+On macOS with Homebrew, install it once and persist the export in your shell profile.
+
+```bash
+brew install luajit luarocks
+luarocks --lua-dir="$(brew --prefix luajit)" --lua-version=5.1 --tree="$HOME/.local/luacheck" install luacheck
+export LUACHECK_BIN="$HOME/.local/luacheck/bin/luacheck"
+```
+
+After installing the plugins, run the smoke tests from the active config directory.
+
+```bash
+nvim --headless -i NONE -c 'luafile tests/smoke.lua'
+```
+
+Check the health of installed tools in Neovim.
+
 ```vim
 :checkhealth
 ```
@@ -591,7 +628,7 @@ Common fixes:
 
 ## Colorscheme
 
-Default: `yukinord`
+Gruvbox Material follows the system light or dark appearance. Other themes load on demand.
 
 Switch with `<leader>uC`
 

@@ -10,17 +10,7 @@ local function setup_keymaps(bufnr)
   map("n", "K", function()
     vim.lsp.buf.hover({ border = "rounded", max_height = 25, max_width = 120 })
   end, "Hover")
-  map({ "n", "i" }, "<C-k>", vim.lsp.buf.signature_help, "Signature Help")
-
-  -- gd, gD, gr, gi, gy handled by Snacks picker (snacks.lua)
-
-  -- Diagnostics navigation
-  map("n", "[d", function()
-    vim.diagnostic.jump({ count = -1 })
-  end, "Prev Diagnostic")
-  map("n", "]d", function()
-    vim.diagnostic.jump({ count = 1 })
-  end, "Next Diagnostic")
+  map("i", "<C-k>", vim.lsp.buf.signature_help, "Signature Help")
 
   -- <leader>c = Code
   map({ "n", "v" }, "<leader>ca", vim.lsp.buf.code_action, "Code Action")
@@ -45,28 +35,7 @@ end
 vim.api.nvim_create_autocmd("LspAttach", {
   group = vim.api.nvim_create_augroup("UserLspConfig", { clear = true }),
   callback = function(args)
-    local bufnr = args.buf
-    local client = vim.lsp.get_client_by_id(args.data.client_id)
-    if not client then
-      return
-    end
-
-    setup_keymaps(bufnr)
-
-    -- Document highlight on cursor hold
-    if client.server_capabilities.documentHighlightProvider then
-      local group = vim.api.nvim_create_augroup("LspDocumentHighlight_" .. bufnr, { clear = true })
-      vim.api.nvim_create_autocmd({ "CursorHold", "CursorHoldI" }, {
-        buffer = bufnr,
-        group = group,
-        callback = vim.lsp.buf.document_highlight,
-      })
-      vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI" }, {
-        buffer = bufnr,
-        group = group,
-        callback = vim.lsp.buf.clear_references,
-      })
-    end
+    setup_keymaps(args.buf)
   end,
 })
 
@@ -74,7 +43,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
 -- Diagnostic Configuration
 -- ════════════════════════════════════════════════════════════════════════════
 vim.diagnostic.config({
-  virtual_text = true,
+  virtual_text = false,
   underline = true,
   update_in_insert = false,
   severity_sort = true,
@@ -101,22 +70,19 @@ vim.lsp.config("*", {
   root_markers = { ".git" },
 })
 
-vim.lsp.enable({
+local servers = {
   "lua_ls",
   "gopls",
   "zls",
   "ts_ls",
   "rust_analyzer",
-  "intelephense",
   "bashls",
   "pyright",
   "cssls",
   "html",
   "jsonls",
   "yamlls",
-  "sourcekit",
-  "laravel_lsp",
-})
+}
 
 -- ════════════════════════════════════════════════════════════════════════════
 -- Mason: auto-install LSP servers, formatters, and linters
@@ -132,9 +98,20 @@ return {
     lazy = false,
     dependencies = { "mason-org/mason.nvim" },
     opts = {
-      automatic_installation = true,
+      ensure_installed = servers,
       automatic_enable = false,
     },
+    config = function(_, opts)
+      require("mason-lspconfig").setup(opts)
+      vim.lsp.enable(servers)
+
+      -- Mason has updated PATH by now. Keep optional servers opt-in.
+      for _, name in ipairs({ "sourcekit", "laravel_lsp", "intelephense" }) do
+        if vim.fn.executable(vim.lsp.config[name].cmd[1]) == 1 then
+          vim.lsp.enable(name)
+        end
+      end
+    end,
   },
   {
     "WhoIsSethDaniel/mason-tool-installer.nvim",
@@ -144,7 +121,12 @@ return {
       ensure_installed = {
         -- Linters
         "eslint_d",
-        "luacheck",
+        {
+          "luacheck",
+          condition = function()
+            return not vim.env.LUACHECK_BIN
+          end,
+        },
         "golangci-lint",
         "shellcheck",
         "markdownlint",

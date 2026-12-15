@@ -4,18 +4,11 @@ return {
   event = { "BufReadPre", "BufNewFile" },
   config = function()
     local lint = require("lint")
-    local lint_progress = {}
+    local api = vim.api
 
-    -- ══════════════════════════════════════════════════════════════════════════
-    -- Custom Linter Configurations
-    -- ══════════════════════════════════════════════════════════════════════════
-
-    -- Customize golangci-lint (v2+ uses --output.formats; let nvim-lint pick the right default)
-    local golangcilint = lint.linters.golangcilint
-    golangcilint.ignore_exitcode = true
-
-    -- Configure luacheck
+    -- Pass the file name so Luacheck can resolve per-file settings on stdin.
     local luacheck = lint.linters.luacheck
+    luacheck.cmd = vim.env.LUACHECK_BIN or luacheck.cmd
     luacheck.args = {
       "--formatter",
       "plain",
@@ -27,66 +20,7 @@ return {
       end,
       "-",
     }
-    luacheck.stdin = true
 
-    -- Configure eslint_d
-    if lint.linters.eslint_d then
-      lint.linters.eslint_d.args = {
-        "--format",
-        "json",
-        "--stdin",
-        "--stdin-filename",
-        function()
-          return vim.api.nvim_buf_get_name(0)
-        end,
-      }
-    end
-
-    -- Configure Laravel Pint (custom linter)
-    lint.linters.pint = {
-      name = "pint",
-      cmd = "pint",
-      stdin = false,
-      args = { "--test", "--json" },
-      stream = "stdout",
-      ignore_exitcode = true,
-      parser = function(output, bufnr)
-        local diagnostics = {}
-        if not output or output == "" then
-          return diagnostics
-        end
-
-        local ok, decoded = pcall(vim.json.decode, output)
-        if ok and decoded and decoded.files then
-          for file, issues in pairs(decoded.files) do
-            if type(issues) == "table" and #issues > 0 then
-              for _, issue in ipairs(issues) do
-                table.insert(diagnostics, {
-                  lnum = issue.line and (issue.line - 1) or 0,
-                  col = issue.column or 0,
-                  message = issue.message or "Style issue",
-                  severity = vim.diagnostic.severity.WARN,
-                  source = "pint",
-                })
-              end
-            end
-          end
-        elseif string.find(output, "FAIL") or string.find(output, "differs") then
-          table.insert(diagnostics, {
-            lnum = 0,
-            col = 0,
-            message = "Code style issues found - run formatter to fix",
-            severity = vim.diagnostic.severity.WARN,
-            source = "pint",
-          })
-        end
-        return diagnostics
-      end,
-    }
-
-    -- ══════════════════════════════════════════════════════════════════════════
-    -- Linters by Filetype
-    -- ══════════════════════════════════════════════════════════════════════════
     lint.linters_by_ft = {
       go = { "golangcilint" },
       javascript = { "eslint_d" },
@@ -112,7 +46,6 @@ return {
       rust = { "clippy" },
       yaml = { "yamllint" },
       json = { "jsonlint" },
-      jsonc = { "jsonlint" },
       markdown = { "markdownlint" },
       dockerfile = { "hadolint" },
       terraform = { "tflint", "tfsec" },
@@ -124,131 +57,109 @@ return {
       cpp = { "cppcheck", "cpplint" },
     }
 
-    -- ══════════════════════════════════════════════════════════════════════════
-    -- Performance Optimizations
-    -- ══════════════════════════════════════════════════════════════════════════
+    local group = api.nvim_create_augroup("nvim_lint", { clear = true })
+    local timers = {}
 
-    local debounce_timer = nil
-    local function debounce_lint(ms)
-      if debounce_timer then
-        vim.fn.timer_stop(debounce_timer)
+    local function cancel(buf)
+      if timers[buf] then
+        vim.fn.timer_stop(timers[buf])
+        timers[buf] = nil
       end
-      debounce_timer = vim.fn.timer_start(ms or 250, function()
-        vim.schedule(function()
-          lint.try_lint()
-        end)
+    end
+
+    local function configured()
+      return lint.linters_by_ft[vim.bo.filetype] or {}
+    end
+
+    local function available(linter)
+      local cmd = type(linter.cmd) == "function" and linter.cmd() or linter.cmd
+      return vim.fn.executable(cmd) == 1
+    end
+
+    -- Both advertise stdin but read named files or scan the project from disk.
+    local on_disk = { shellcheck = true, tfsec = true }
+
+    local function run(buf, editing)
+      if not api.nvim_buf_is_loaded(buf) or vim.b[buf].lint_enabled == false then
+        return
+      end
+      if vim.bo[buf].buftype ~= "" or not lint.linters_by_ft[vim.bo[buf].filetype] then
+        return
+      end
+      if api.nvim_buf_get_offset(buf, api.nvim_buf_line_count(buf)) > 1024 * 1024 then
+        return
+      end
+
+      api.nvim_buf_call(buf, function()
+        lint.try_lint(nil, {
+          filter = function(linter)
+            return (not editing or (linter.stdin and not on_disk[linter.name]))
+              and available(linter)
+          end,
+        })
       end)
     end
 
-    local function is_file_too_large()
-      local max_size = 1024 * 1024
-      local ok, stats = pcall(vim.uv.fs_stat, vim.api.nvim_buf_get_name(0))
-      return ok and stats and stats.size > max_size
-    end
-
-    local function should_lint(bufnr)
-      bufnr = bufnr or 0
-      local buftype = vim.bo[bufnr].buftype
-      if buftype ~= "" and buftype ~= "acwrite" then
-        return false
-      end
-      if is_file_too_large() then
-        return false
-      end
-      local ft = vim.bo[bufnr].filetype
-      local linters = lint.linters_by_ft[ft]
-      return linters and #linters > 0
-    end
-
-    -- ══════════════════════════════════════════════════════════════════════════
-    -- Auto-lint Configuration
-    -- ══════════════════════════════════════════════════════════════════════════
-    local lint_augroup = vim.api.nvim_create_augroup("nvim_lint", { clear = true })
-
-    vim.api.nvim_create_autocmd({ "BufEnter", "BufWritePost" }, {
-      group = lint_augroup,
-      callback = function(args)
-        if should_lint(args.buf) then
-          if args.event == "BufWritePost" then
-            lint.try_lint()
-          else
-            debounce_lint(100)
+    api.nvim_create_autocmd(
+      { "BufReadPost", "BufWritePost", "BufUnload", "TextChanged", "TextChangedI" },
+      {
+        group = group,
+        callback = function(args)
+          local buf = args.buf
+          cancel(buf)
+          if args.event == "BufUnload" or vim.b[buf].lint_enabled == false then
+            return
           end
-        end
-      end,
-    })
-
-    vim.api.nvim_create_autocmd({ "TextChanged" }, {
-      group = lint_augroup,
-      callback = function(args)
-        if should_lint(args.buf) and vim.bo.filetype ~= "TelescopePrompt" then
-          debounce_lint(1000)
-        end
-      end,
-    })
-
-    -- ══════════════════════════════════════════════════════════════════════════
-    -- Commands and Keybindings
-    -- ══════════════════════════════════════════════════════════════════════════
-
-    vim.api.nvim_create_user_command("LintInfo", function()
-      local ft = vim.bo.filetype
-      local linters = lint.linters_by_ft[ft] or {}
-      local running = lint_progress[vim.api.nvim_get_current_buf()] or false
-
-      print(string.format("Filetype: %s", ft))
-      print(
-        string.format(
-          "Configured linters: %s",
-          #linters > 0 and table.concat(linters, ", ") or "none"
-        )
-      )
-      print(string.format("Status: %s", running and "running..." or "idle"))
-
-      local installed, missing = {}, {}
-      for _, linter in ipairs(linters) do
-        local cmd = lint.linters[linter] and lint.linters[linter].cmd
-        if cmd then
-          if vim.fn.executable(cmd) == 1 then
-            table.insert(installed, linter)
-          else
-            table.insert(missing, linter)
+          if args.event == "BufReadPost" or args.event == "BufWritePost" then
+            run(buf, false)
+          elseif lint.linters_by_ft[vim.bo[buf].filetype] then
+            timers[buf] = vim.fn.timer_start(750, function()
+              timers[buf] = nil
+              run(buf, true)
+            end)
           end
+        end,
+      }
+    )
+
+    api.nvim_create_user_command("LintInfo", function()
+      local running = lint.get_running(0)
+      local lines = {
+        "Filetype: " .. vim.bo.filetype,
+        "Auto-lint: " .. (vim.b.lint_enabled == false and "disabled" or "enabled"),
+        "Running: " .. (#running > 0 and table.concat(running, ", ") or "none"),
+      }
+      for _, name in ipairs(configured()) do
+        local linter = lint.linters[name]
+        if type(linter) == "function" then
+          linter = linter()
         end
+        table.insert(lines, name .. (linter and available(linter) and " installed" or " missing"))
       end
-      if #installed > 0 then
-        print(string.format("Installed: %s", table.concat(installed, ", ")))
-      end
-      if #missing > 0 then
-        print(string.format("Missing: %s", table.concat(missing, ", ")))
-      end
+      print(table.concat(lines, "\n"))
     end, { desc = "Show linting information" })
 
-    vim.api.nvim_create_user_command("LintToggle", function()
-      local bufnr = vim.api.nvim_get_current_buf()
-      vim.b[bufnr].lint_enabled = not vim.b[bufnr].lint_enabled
-      vim.notify(
-        string.format("Linting %s", vim.b[bufnr].lint_enabled and "enabled" or "disabled"),
-        vim.log.levels.INFO
-      )
-    end, { desc = "Toggle linting" })
+    api.nvim_create_user_command("LintToggle", function()
+      cancel(api.nvim_get_current_buf())
+      vim.b.lint_enabled = vim.b.lint_enabled == false
+      vim.notify("Auto-lint " .. (vim.b.lint_enabled and "enabled" or "disabled"))
+    end, { desc = "Toggle automatic linting for this buffer" })
 
     vim.keymap.set("n", "<leader>ll", function()
-      if should_lint() then
-        lint.try_lint()
-        vim.notify("Linting...", vim.log.levels.INFO)
-      else
+      cancel(api.nvim_get_current_buf())
+      if #configured() == 0 then
         vim.notify("No linters configured", vim.log.levels.WARN)
+      else
+        lint.try_lint()
       end
     end, { desc = "Lint" })
-
     vim.keymap.set("n", "<leader>lI", "<cmd>LintInfo<cr>", { desc = "Lint Info" })
-    vim.keymap.set("n", "<leader>lL", "<cmd>LintToggle<cr>", { desc = "Toggle Lint" })
-
+    vim.keymap.set("n", "<leader>lL", "<cmd>LintToggle<cr>", { desc = "Toggle Auto-Lint" })
     vim.keymap.set("n", "<leader>lC", function()
-      local ns = require("lint").get_namespace(vim.bo.filetype)
-      vim.diagnostic.reset(ns)
-      vim.notify("Lint cleared", vim.log.levels.INFO)
+      cancel(api.nvim_get_current_buf())
+      for _, name in ipairs(configured()) do
+        vim.diagnostic.reset(lint.get_namespace(name), 0)
+      end
     end, { desc = "Clear Lint" })
   end,
 }

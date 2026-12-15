@@ -107,7 +107,7 @@ return {
     { "<leader>gL", function() Snacks.picker.git_log_line() end, desc = "Log (line)" },
     { "<leader>gf", function() Snacks.picker.git_log_file() end, desc = "Log (file)" },
     { "<leader>gs", function() Snacks.picker.git_status() end, desc = "Status" },
-    { "<leader>gS", function() Snacks.picker.git_stash() end, desc = "Stash" },
+    { "<leader>gz", function() Snacks.picker.git_stash() end, desc = "Stash" },
     { "<leader>gd", function() Snacks.picker.git_diff() end, desc = "Diff (picker)" },
     { "<leader>gc", function() Snacks.picker.git_branches() end, desc = "Checkout Branch" },
     { "<leader>go", function() Snacks.gitbrowse() end, desc = "Open in Browser", mode = { "n", "v" } },
@@ -186,7 +186,7 @@ return {
     -- ════════════════════════════════════════════════════════════════════
     { "gd", function() Snacks.picker.lsp_definitions() end, desc = "Definition" },
     { "gD", function() Snacks.picker.lsp_declarations() end, desc = "Declaration" },
-    { "gr", function() Snacks.picker.lsp_references() end, nowait = true, desc = "References" },
+    { "grr", function() Snacks.picker.lsp_references() end, desc = "References" },
     { "gi", function() Snacks.picker.lsp_implementations() end, desc = "Implementation" },
     { "gy", function() Snacks.picker.lsp_type_definitions() end, desc = "Type Definition" },
   },

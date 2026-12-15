@@ -49,11 +49,11 @@ return {
                 on_attach = function(bufnr)
                     local gs = require("gitsigns")
                     local map = function(mode, lhs, rhs, desc)
-                        vim.keymap.set(mode, lhs, rhs, { buffer = bufnr, desc = desc })
+                        vim.keymap.set(mode, lhs, rhs, { buf = bufnr, desc = desc })
                     end
                     -- Navigation
-                    map("n", "]h", gs.next_hunk, "Next Hunk")
-                    map("n", "[h", gs.prev_hunk, "Prev Hunk")
+                    map("n", "]h", function() gs.nav_hunk("next") end, "Next Hunk")
+                    map("n", "[h", function() gs.nav_hunk("prev") end, "Prev Hunk")
                 end,
             })
         end,

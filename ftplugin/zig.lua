@@ -2,32 +2,11 @@
 -- Zig Tools - Custom commands for Zig development
 -- ════════════════════════════════════════════════════════════════════════════
 
-local function notify(msg, level)
-    vim.notify(msg, level or vim.log.levels.INFO)
-end
+local runner = require("core.runner")
+local notify = vim.notify
 
-local function run_cmd(cmd, opts)
-    opts = opts or {}
-    local on_exit = opts.on_exit or function() end
-    local cwd = opts.cwd or vim.fn.getcwd()
-
-    vim.system(cmd, { text = true, cwd = cwd }, function(result)
-        vim.schedule(function()
-            on_exit(result)
-        end)
-    end)
-end
-
-local function get_project_root()
-    local filepath = vim.api.nvim_buf_get_name(0)
-    local dir = vim.fn.fnamemodify(filepath, ":h")
-    while dir ~= "/" do
-        if vim.fn.filereadable(dir .. "/build.zig") == 1 then
-            return dir
-        end
-        dir = vim.fn.fnamemodify(dir, ":h")
-    end
-    return vim.fn.getcwd()
+local function root()
+    return runner.root("build.zig")
 end
 
 -- ════════════════════════════════════════════════════════════════════════════
@@ -38,24 +17,24 @@ end
 vim.api.nvim_buf_create_user_command(0, "ZigBuild", function(opts)
     local args = opts.args ~= "" and opts.args or ""
     local cmd_str = "zig build " .. args
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal(cmd_str, root())
 end, { nargs = "?", desc = "zig build" })
 
 -- ZigBuildRelease: zig build -Doptimize=ReleaseFast
 vim.api.nvim_buf_create_user_command(0, "ZigBuildRelease", function()
-    vim.cmd("split | terminal zig build -Doptimize=ReleaseFast")
+    runner.terminal("zig build -Doptimize=ReleaseFast", root())
 end, { desc = "zig build -Doptimize=ReleaseFast" })
 
 -- ZigBuildSafe: zig build -Doptimize=ReleaseSafe
 vim.api.nvim_buf_create_user_command(0, "ZigBuildSafe", function()
-    vim.cmd("split | terminal zig build -Doptimize=ReleaseSafe")
+    runner.terminal("zig build -Doptimize=ReleaseSafe", root())
 end, { desc = "zig build -Doptimize=ReleaseSafe" })
 
 -- ZigRun: zig build run
 vim.api.nvim_buf_create_user_command(0, "ZigRun", function(opts)
     local args = opts.args ~= "" and " -- " .. opts.args or ""
     local cmd_str = "zig build run" .. args
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal(cmd_str, root())
 end, { nargs = "?", desc = "zig build run" })
 
 -- ZigRunFile: zig run <current file>
@@ -66,8 +45,8 @@ vim.api.nvim_buf_create_user_command(0, "ZigRunFile", function(opts)
         return
     end
     local args = opts.args ~= "" and " -- " .. opts.args or ""
-    local cmd_str = "zig run " .. filepath .. args
-    vim.cmd("split | terminal " .. cmd_str)
+    local cmd_str = "zig run " .. vim.fn.shellescape(filepath) .. args
+    runner.terminal(cmd_str, root())
 end, { nargs = "?", desc = "zig run <current file>" })
 
 -- ════════════════════════════════════════════════════════════════════════════
@@ -78,7 +57,7 @@ end, { nargs = "?", desc = "zig run <current file>" })
 vim.api.nvim_buf_create_user_command(0, "ZigTest", function(opts)
     local args = opts.args ~= "" and opts.args or ""
     local cmd_str = "zig build test " .. args
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal(cmd_str, root())
 end, { nargs = "?", desc = "zig build test" })
 
 -- ZigTestFile: zig test <current file>
@@ -88,8 +67,7 @@ vim.api.nvim_buf_create_user_command(0, "ZigTestFile", function()
         notify("Buffer has no file path", vim.log.levels.ERROR)
         return
     end
-    local cmd_str = "zig test " .. filepath
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal({ "zig", "test", filepath }, root())
 end, { desc = "zig test <current file>" })
 
 -- ZigTestFilter: zig build test with filter
@@ -99,7 +77,7 @@ vim.api.nvim_buf_create_user_command(0, "ZigTestFilter", function(opts)
         return
     end
     local cmd_str = "zig build test -- --test-filter " .. opts.args
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal(cmd_str, root())
 end, { nargs = 1, desc = "zig build test with filter" })
 
 -- ════════════════════════════════════════════════════════════════════════════
@@ -114,7 +92,7 @@ vim.api.nvim_buf_create_user_command(0, "ZigFmt", function()
         return
     end
     notify("Running: zig fmt")
-    run_cmd({ "zig", "fmt", filepath }, {
+    runner.run({ "zig", "fmt", filepath }, {
         on_exit = function(result)
             if result.code == 0 then
                 vim.cmd("checktime")
@@ -129,8 +107,8 @@ end, { desc = "zig fmt <current file>" })
 -- ZigFmtAll: zig fmt on all .zig files
 vim.api.nvim_buf_create_user_command(0, "ZigFmtAll", function()
     notify("Running: zig fmt on project")
-    run_cmd({ "zig", "fmt", "." }, {
-        cwd = get_project_root(),
+    runner.run({ "zig", "fmt", "." }, {
+        cwd = root(),
         on_exit = function(result)
             if result.code == 0 then
                 vim.cmd("checktime")
@@ -150,7 +128,7 @@ vim.api.nvim_buf_create_user_command(0, "ZigFmtCheck", function()
         return
     end
     notify("Running: zig fmt --check")
-    run_cmd({ "zig", "fmt", "--check", filepath }, {
+    runner.run({ "zig", "fmt", "--check", filepath }, {
         on_exit = function(result)
             if result.code == 0 then
                 notify("zig fmt --check: OK")
@@ -168,7 +146,7 @@ end, { desc = "zig fmt --check" })
 -- ZigInit: zig init
 vim.api.nvim_buf_create_user_command(0, "ZigInit", function()
     notify("Running: zig init")
-    run_cmd({ "zig", "init" }, {
+    runner.run({ "zig", "init" }, {
         on_exit = function(result)
             if result.code == 0 then
                 notify("zig init: completed")
@@ -187,8 +165,8 @@ vim.api.nvim_buf_create_user_command(0, "ZigFetch", function(opts)
         return
     end
     notify("Running: zig fetch " .. opts.args)
-    run_cmd({ "zig", "fetch", opts.args }, {
-        cwd = get_project_root(),
+    runner.run({ "zig", "fetch", opts.args }, {
+        cwd = root(),
         on_exit = function(result)
             if result.code == 0 then
                 local hash = result.stdout:gsub("%s+", "")
@@ -235,12 +213,12 @@ end, { nargs = "?", desc = "Open Zig std lib documentation" })
 vim.api.nvim_buf_create_user_command(0, "ZigHelp", function(opts)
     local args = opts.args ~= "" and opts.args or ""
     local cmd_str = "zig help " .. args
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal(cmd_str, root())
 end, { nargs = "?", desc = "zig help" })
 
 -- ZigVersion: zig version
 vim.api.nvim_buf_create_user_command(0, "ZigVersion", function()
-    run_cmd({ "zig", "version" }, {
+    runner.run({ "zig", "version" }, {
         on_exit = function(result)
             if result.code == 0 then
                 notify("Zig version: " .. result.stdout:gsub("%s+", ""))
@@ -262,8 +240,7 @@ vim.api.nvim_buf_create_user_command(0, "ZigAst", function()
         notify("Buffer has no file path", vim.log.levels.ERROR)
         return
     end
-    local cmd_str = "zig ast-check " .. filepath
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal({ "zig", "ast-check", filepath }, root())
 end, { desc = "zig ast-check <current file>" })
 
 -- ZigTranslateC: translate C header to Zig
@@ -273,7 +250,7 @@ vim.api.nvim_buf_create_user_command(0, "ZigTranslateC", function(opts)
         return
     end
     local cmd_str = "zig translate-c " .. opts.args
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal(cmd_str, root())
 end, { nargs = 1, desc = "zig translate-c <header>" })
 
 -- ════════════════════════════════════════════════════════════════════════════
@@ -282,7 +259,7 @@ end, { nargs = 1, desc = "zig translate-c <header>" })
 
 -- ZigBuildSteps: show available build steps
 vim.api.nvim_buf_create_user_command(0, "ZigBuildSteps", function()
-    vim.cmd("split | terminal zig build --help")
+    runner.terminal("zig build --help", root())
 end, { desc = "Show available build steps" })
 
 -- ZigBuildStep: run specific build step
@@ -292,7 +269,7 @@ vim.api.nvim_buf_create_user_command(0, "ZigBuildStep", function(opts)
         return
     end
     local cmd_str = "zig build " .. opts.args
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal(cmd_str, root())
 end, { nargs = 1, desc = "zig build <step>" })
 
 -- ════════════════════════════════════════════════════════════════════════════
@@ -313,7 +290,7 @@ vim.api.nvim_buf_create_user_command(0, "ZigAlt", function()
             source = dir .. "/main.zig"
         end
         if vim.fn.filereadable(source) == 1 then
-            vim.cmd("edit " .. source)
+            vim.cmd.edit(vim.fn.fnameescape(source))
         else
             notify("Source file not found", vim.log.levels.WARN)
         end
@@ -322,9 +299,9 @@ vim.api.nvim_buf_create_user_command(0, "ZigAlt", function()
         local test_file = filepath:gsub("%.zig$", "_test.zig")
         local test_dir = dir .. "/test.zig"
         if vim.fn.filereadable(test_file) == 1 then
-            vim.cmd("edit " .. test_file)
+            vim.cmd.edit(vim.fn.fnameescape(test_file))
         elseif vim.fn.filereadable(test_dir) == 1 then
-            vim.cmd("edit " .. test_dir)
+            vim.cmd.edit(vim.fn.fnameescape(test_dir))
         else
             notify("Test file not found: " .. test_file, vim.log.levels.WARN)
         end
@@ -343,14 +320,14 @@ vim.api.nvim_buf_create_user_command(0, "ZigAltV", function()
             source = dir .. "/main.zig"
         end
         if vim.fn.filereadable(source) == 1 then
-            vim.cmd("vsplit " .. source)
+            vim.cmd.vsplit(vim.fn.fnameescape(source))
         else
             notify("Source file not found", vim.log.levels.WARN)
         end
     else
         local test_file = filepath:gsub("%.zig$", "_test.zig")
         if vim.fn.filereadable(test_file) == 1 then
-            vim.cmd("vsplit " .. test_file)
+            vim.cmd.vsplit(vim.fn.fnameescape(test_file))
         else
             notify("Test file not found: " .. test_file, vim.log.levels.WARN)
         end
