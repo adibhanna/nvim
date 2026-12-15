@@ -32,7 +32,7 @@ vim.api.nvim_buf_create_user_command(0, "GoBuild", function(opts)
             if result.code == 0 then
                 notify("Build successful")
             else
-                notify("Build failed:\n" .. (result.stderr or result.stdout), vim.log.levels.ERROR)
+                notify("Build failed:\n" .. runner.output(result), vim.log.levels.ERROR)
             end
         end,
     })
@@ -186,7 +186,7 @@ vim.api.nvim_buf_create_user_command(0, "GoVet", function(opts)
             if result.code == 0 then
                 notify("go vet: no issues found")
             else
-                notify("go vet:\n" .. (result.stderr or result.stdout), vim.log.levels.WARN)
+                notify("go vet:\n" .. runner.output(result), vim.log.levels.WARN)
             end
         end,
     })
@@ -203,7 +203,7 @@ vim.api.nvim_buf_create_user_command(0, "GoLint", function(opts)
             if result.code == 0 then
                 notify("golangci-lint: no issues found")
             else
-                notify("golangci-lint:\n" .. (result.stdout or result.stderr), vim.log.levels.WARN)
+                notify("golangci-lint:\n" .. runner.output(result), vim.log.levels.WARN)
             end
         end,
     })

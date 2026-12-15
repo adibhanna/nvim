@@ -105,9 +105,47 @@ local function check_lint()
   assert(#vim.diagnostic.get(b, { namespace = other }) == 1)
 end
 
+local function check_quickfix()
+  local runner = require("core.runner")
+  local workspace = vim.fn.tempname() .. " project"
+  local function check(file, row, col)
+    local items = vim.fn.getqflist()
+    assert(#items == 1, vim.inspect(items))
+    local item = items[1]
+    local actual = vim.fs.normalize(api.nvim_buf_get_name(item.bufnr))
+    assert(actual == workspace .. "/" .. file, actual)
+    assert(item.lnum == row and item.col == col)
+  end
+
+  runner.quickfix({ "go", "vet" }, workspace, { stderr = "vet: ./main.go:2:15: undefined: missing" })
+  check("main.go", 2, 15)
+  assert(runner.output({ stdout = "", stderr = "missing config\n" }) == "missing config")
+
+  -- Simulate Cargo without requiring Rust or compiling a test project.
+  vim.cmd.enew()
+  vim.cmd("runtime ftplugin/rust.lua")
+  local run, root = runner.run, runner.root
+  runner.root = function()
+    return workspace .. "/member"
+  end
+  runner.run = function(cmd, opts)
+    assert(opts.cwd == workspace .. "/member")
+    if cmd[2] == "check" then
+      opts.on_exit({ code = 1, stderr = "member/src/main.rs:1:26: mismatched types" })
+    else
+      assert(cmd[2] == "locate-project" and vim.tbl_contains(cmd, "--workspace"))
+      opts.on_exit({ code = 0, stdout = workspace .. "/Cargo.toml\n" })
+    end
+  end
+  vim.cmd.CargoCheck()
+  runner.run, runner.root = run, root
+  check("member/src/main.rs", 1, 26)
+end
+
 local ok, err = xpcall(function()
   check_config()
   check_lint()
+  check_quickfix()
 end, debug.traceback)
 if not ok then
   print(err)

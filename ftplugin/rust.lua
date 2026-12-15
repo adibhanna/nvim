@@ -81,15 +81,25 @@ end, { desc = "Test function under cursor" })
 -- CargoCheck: cargo check
 vim.api.nvim_buf_create_user_command(0, "CargoCheck", function()
     notify("Running: cargo check")
-    runner.run({ "cargo", "check", "--message-format=short" }, {
-        cwd = root(),
-        quickfix = true,
+    local cmd = { "cargo", "check", "--message-format=short" }
+    local cwd = root()
+    runner.run(cmd, {
+        cwd = cwd,
         on_exit = function(result)
             if result.code == 0 then
                 notify("cargo check: OK")
-            else
-                notify("cargo check failed:\n" .. (result.stderr or result.stdout), vim.log.levels.WARN)
+                return
             end
+            -- Check only this crate, but resolve rustc paths from the workspace.
+            runner.run({ "cargo", "locate-project", "--workspace", "--message-format=plain" }, {
+                cwd = cwd,
+                on_exit = function(project)
+                    local manifest = vim.trim(project.stdout or "")
+                    local base = project.code == 0 and manifest ~= "" and vim.fs.dirname(manifest) or cwd
+                    runner.quickfix(cmd, base, result)
+                    notify("cargo check failed:\n" .. runner.output(result), vim.log.levels.WARN)
+                end,
+            })
         end,
     })
 end, { desc = "cargo check" })

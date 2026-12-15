@@ -10,11 +10,17 @@ function M.terminal(cmd, cwd)
   vim.fn.jobstart(cmd, { term = true, cwd = cwd })
 end
 
+function M.output(result)
+  return vim.trim((result.stderr or "") .. "\n" .. (result.stdout or ""))
+end
+
 -- Go and Cargo's short diagnostics use file:line:column: message.
-local function quickfix(cmd, cwd, result)
+function M.quickfix(cmd, cwd, result)
   local items = {}
-  local output = (result.stderr or "") .. "\n" .. (result.stdout or "")
-  for line in vim.gsplit(output, "\n", { plain = true }) do
+  for line in vim.gsplit(M.output(result), "\n", { plain = true }) do
+    if cmd[1] == "go" and cmd[2] == "vet" then
+      line = line:gsub("^vet:%s+", "")
+    end
     local path, row, col, msg = line:match("^(.-):(%d+):(%d+):%s*(.+)$")
     if path then
       table.insert(items, {
@@ -37,7 +43,7 @@ function M.run(cmd, opts)
     { text = true, cwd = cwd },
     vim.schedule_wrap(function(result)
       if opts.quickfix and result.code ~= 0 then
-        quickfix(cmd, cwd, result)
+        M.quickfix(cmd, cwd, result)
       end
       opts.on_exit(result)
     end)
