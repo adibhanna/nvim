@@ -2,32 +2,11 @@
 -- Rust Tools - Custom commands for Rust development
 -- ════════════════════════════════════════════════════════════════════════════
 
-local function notify(msg, level)
-    vim.notify(msg, level or vim.log.levels.INFO)
-end
+local runner = require("core.runner")
+local notify = vim.notify
 
-local function run_cmd(cmd, opts)
-    opts = opts or {}
-    local on_exit = opts.on_exit or function() end
-    local cwd = opts.cwd or vim.fn.getcwd()
-
-    vim.system(cmd, { text = true, cwd = cwd }, function(result)
-        vim.schedule(function()
-            on_exit(result)
-        end)
-    end)
-end
-
-local function get_crate_root()
-    local filepath = vim.api.nvim_buf_get_name(0)
-    local dir = vim.fn.fnamemodify(filepath, ":h")
-    while dir ~= "/" do
-        if vim.fn.filereadable(dir .. "/Cargo.toml") == 1 then
-            return dir
-        end
-        dir = vim.fn.fnamemodify(dir, ":h")
-    end
-    return vim.fn.getcwd()
+local function root()
+    return runner.root("Cargo.toml")
 end
 
 -- ════════════════════════════════════════════════════════════════════════════
@@ -38,26 +17,26 @@ end
 vim.api.nvim_buf_create_user_command(0, "CargoBuild", function(opts)
     local args = opts.args ~= "" and opts.args or ""
     local cmd_str = "cargo build " .. args
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal(cmd_str, root())
 end, { nargs = "?", desc = "cargo build" })
 
 -- CargoBuildRelease: cargo build --release
 vim.api.nvim_buf_create_user_command(0, "CargoBuildRelease", function()
-    vim.cmd("split | terminal cargo build --release")
+    runner.terminal("cargo build --release", root())
 end, { desc = "cargo build --release" })
 
 -- CargoRun: cargo run
 vim.api.nvim_buf_create_user_command(0, "CargoRun", function(opts)
     local args = opts.args ~= "" and " -- " .. opts.args or ""
     local cmd_str = "cargo run" .. args
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal(cmd_str, root())
 end, { nargs = "?", desc = "cargo run" })
 
 -- CargoRunRelease: cargo run --release
 vim.api.nvim_buf_create_user_command(0, "CargoRunRelease", function(opts)
     local args = opts.args ~= "" and " -- " .. opts.args or ""
     local cmd_str = "cargo run --release" .. args
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal(cmd_str, root())
 end, { nargs = "?", desc = "cargo run --release" })
 
 -- ════════════════════════════════════════════════════════════════════════════
@@ -68,7 +47,7 @@ end, { nargs = "?", desc = "cargo run --release" })
 vim.api.nvim_buf_create_user_command(0, "CargoTest", function(opts)
     local args = opts.args ~= "" and opts.args or ""
     local cmd_str = "cargo test " .. args
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal(cmd_str, root())
 end, { nargs = "?", desc = "cargo test" })
 
 -- CargoTestFunc: test function under cursor
@@ -92,7 +71,7 @@ vim.api.nvim_buf_create_user_command(0, "CargoTestFunc", function()
     end
 
     local cmd_str = string.format("cargo test %s -- --exact --nocapture", func_name)
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal(cmd_str, root())
 end, { desc = "Test function under cursor" })
 
 -- ════════════════════════════════════════════════════════════════════════════
@@ -102,8 +81,9 @@ end, { desc = "Test function under cursor" })
 -- CargoCheck: cargo check
 vim.api.nvim_buf_create_user_command(0, "CargoCheck", function()
     notify("Running: cargo check")
-    run_cmd({ "cargo", "check", "--message-format=short" }, {
-        cwd = get_crate_root(),
+    runner.run({ "cargo", "check", "--message-format=short" }, {
+        cwd = root(),
+        quickfix = true,
         on_exit = function(result)
             if result.code == 0 then
                 notify("cargo check: OK")
@@ -118,14 +98,14 @@ end, { desc = "cargo check" })
 vim.api.nvim_buf_create_user_command(0, "CargoClippy", function(opts)
     local args = opts.args ~= "" and opts.args or ""
     local cmd_str = "cargo clippy " .. args
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal(cmd_str, root())
 end, { nargs = "?", desc = "cargo clippy" })
 
 -- CargoFmt: cargo fmt
 vim.api.nvim_buf_create_user_command(0, "CargoFmt", function()
     notify("Running: cargo fmt")
-    run_cmd({ "cargo", "fmt" }, {
-        cwd = get_crate_root(),
+    runner.run({ "cargo", "fmt" }, {
+        cwd = root(),
         on_exit = function(result)
             if result.code == 0 then
                 vim.cmd("checktime")
@@ -140,8 +120,8 @@ end, { desc = "cargo fmt" })
 -- CargoFmtCheck: cargo fmt --check
 vim.api.nvim_buf_create_user_command(0, "CargoFmtCheck", function()
     notify("Running: cargo fmt --check")
-    run_cmd({ "cargo", "fmt", "--check" }, {
-        cwd = get_crate_root(),
+    runner.run({ "cargo", "fmt", "--check" }, {
+        cwd = root(),
         on_exit = function(result)
             if result.code == 0 then
                 notify("cargo fmt --check: OK")
@@ -163,8 +143,8 @@ vim.api.nvim_buf_create_user_command(0, "CargoAdd", function(opts)
         return
     end
     notify("Running: cargo add " .. opts.args)
-    run_cmd({ "cargo", "add", opts.args }, {
-        cwd = get_crate_root(),
+    runner.run({ "cargo", "add", unpack(opts.fargs) }, {
+        cwd = root(),
         on_exit = function(result)
             if result.code == 0 then
                 notify("Added: " .. opts.args)
@@ -183,8 +163,8 @@ vim.api.nvim_buf_create_user_command(0, "CargoRemove", function(opts)
         return
     end
     notify("Running: cargo remove " .. opts.args)
-    run_cmd({ "cargo", "remove", opts.args }, {
-        cwd = get_crate_root(),
+    runner.run({ "cargo", "remove", opts.args }, {
+        cwd = root(),
         on_exit = function(result)
             if result.code == 0 then
                 notify("Removed: " .. opts.args)
@@ -199,8 +179,8 @@ end, { nargs = 1, desc = "cargo remove <crate>" })
 -- CargoUpdate: cargo update
 vim.api.nvim_buf_create_user_command(0, "CargoUpdate", function()
     notify("Running: cargo update")
-    run_cmd({ "cargo", "update" }, {
-        cwd = get_crate_root(),
+    runner.run({ "cargo", "update" }, {
+        cwd = root(),
         on_exit = function(result)
             if result.code == 0 then
                 notify("cargo update: completed")
@@ -216,7 +196,7 @@ end, { desc = "cargo update" })
 vim.api.nvim_buf_create_user_command(0, "CargoTree", function(opts)
     local args = opts.args ~= "" and opts.args or ""
     local cmd_str = "cargo tree " .. args
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal(cmd_str, root())
 end, { nargs = "?", desc = "cargo tree" })
 
 -- ════════════════════════════════════════════════════════════════════════════
@@ -227,8 +207,8 @@ end, { nargs = "?", desc = "cargo tree" })
 vim.api.nvim_buf_create_user_command(0, "CargoDoc", function(opts)
     local open = opts.bang and " --open" or ""
     notify("Running: cargo doc" .. open)
-    run_cmd({ "cargo", "doc", open ~= "" and "--open" or nil }, {
-        cwd = get_crate_root(),
+    runner.run({ "cargo", "doc", open ~= "" and "--open" or nil }, {
+        cwd = root(),
         on_exit = function(result)
             if result.code == 0 then
                 notify("cargo doc: completed")
@@ -259,7 +239,7 @@ vim.api.nvim_buf_create_user_command(0, "CargoNew", function(opts)
         return
     end
     notify("Running: cargo new " .. opts.args)
-    run_cmd({ "cargo", "new", unpack(vim.split(opts.args, " ")) }, {
+    runner.run({ "cargo", "new", unpack(opts.fargs) }, {
         on_exit = function(result)
             if result.code == 0 then
                 notify("Created: " .. opts.args)
@@ -274,7 +254,7 @@ end, { nargs = "+", desc = "cargo new <name>" })
 vim.api.nvim_buf_create_user_command(0, "CargoInit", function(opts)
     local args = opts.args ~= "" and opts.args or ""
     notify("Running: cargo init " .. args)
-    run_cmd({ "cargo", "init", unpack(vim.split(args, " ")) }, {
+    runner.run({ "cargo", "init", unpack(opts.fargs) }, {
         on_exit = function(result)
             if result.code == 0 then
                 notify("cargo init: completed")
@@ -284,13 +264,13 @@ vim.api.nvim_buf_create_user_command(0, "CargoInit", function(opts)
             end
         end,
     })
-end, { nargs = "?", desc = "cargo init" })
+end, { nargs = "*", desc = "cargo init" })
 
 -- CargoClean: cargo clean
 vim.api.nvim_buf_create_user_command(0, "CargoClean", function()
     notify("Running: cargo clean")
-    run_cmd({ "cargo", "clean" }, {
-        cwd = get_crate_root(),
+    runner.run({ "cargo", "clean" }, {
+        cwd = root(),
         on_exit = function(result)
             if result.code == 0 then
                 notify("cargo clean: completed")
@@ -309,24 +289,24 @@ end, { desc = "cargo clean" })
 vim.api.nvim_buf_create_user_command(0, "CargoExpand", function(opts)
     local args = opts.args ~= "" and opts.args or ""
     local cmd_str = "cargo expand " .. args
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal(cmd_str, root())
 end, { nargs = "?", desc = "cargo expand (macro expansion)" })
 
 -- CargoAudit: cargo audit (requires cargo-audit)
 vim.api.nvim_buf_create_user_command(0, "CargoAudit", function()
-    vim.cmd("split | terminal cargo audit")
+    runner.terminal("cargo audit", root())
 end, { desc = "cargo audit (security vulnerabilities)" })
 
 -- CargoOutdated: cargo outdated (requires cargo-outdated)
 vim.api.nvim_buf_create_user_command(0, "CargoOutdated", function()
-    vim.cmd("split | terminal cargo outdated")
+    runner.terminal("cargo outdated", root())
 end, { desc = "cargo outdated" })
 
 -- CargoBench: cargo bench
 vim.api.nvim_buf_create_user_command(0, "CargoBench", function(opts)
     local args = opts.args ~= "" and opts.args or ""
     local cmd_str = "cargo bench " .. args
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal(cmd_str, root())
 end, { nargs = "?", desc = "cargo bench" })
 
 -- ════════════════════════════════════════════════════════════════════════════
@@ -346,9 +326,9 @@ vim.api.nvim_buf_create_user_command(0, "RustAlt", function()
         local lib = parent .. "/lib.rs"
         local main = parent .. "/main.rs"
         if vim.fn.filereadable(lib) == 1 then
-            vim.cmd("edit " .. lib)
+            vim.cmd.edit(vim.fn.fnameescape(lib))
         elseif vim.fn.filereadable(main) == 1 then
-            vim.cmd("edit " .. main)
+            vim.cmd.edit(vim.fn.fnameescape(main))
         else
             notify("No lib.rs or main.rs found", vim.log.levels.WARN)
         end
@@ -357,7 +337,7 @@ vim.api.nvim_buf_create_user_command(0, "RustAlt", function()
         local tests_dir = dir .. "/tests"
         local tests_mod = tests_dir .. "/mod.rs"
         if vim.fn.filereadable(tests_mod) == 1 then
-            vim.cmd("edit " .. tests_mod)
+            vim.cmd.edit(vim.fn.fnameescape(tests_mod))
         else
             notify("No tests/mod.rs found. Consider inline #[cfg(test)] module.", vim.log.levels.INFO)
         end

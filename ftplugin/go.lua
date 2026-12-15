@@ -1,23 +1,14 @@
-vim.o.tabstop = 4
+vim.opt_local.tabstop = 4
 
 -- ════════════════════════════════════════════════════════════════════════════
 -- Go Tools - Custom commands for Go development
 -- ════════════════════════════════════════════════════════════════════════════
 
-local function notify(msg, level)
-    vim.notify(msg, level or vim.log.levels.INFO)
-end
+local runner = require("core.runner")
+local notify = vim.notify
 
-local function run_cmd(cmd, opts)
-    opts = opts or {}
-    local on_exit = opts.on_exit or function() end
-    local cwd = opts.cwd or vim.fn.getcwd()
-
-    vim.system(cmd, { text = true, cwd = cwd }, function(result)
-        vim.schedule(function()
-            on_exit(result)
-        end)
-    end)
+local function root()
+    return runner.root("go.mod")
 end
 
 local function get_package_path()
@@ -26,28 +17,17 @@ local function get_package_path()
     return vim.fn.fnamemodify(filepath, ":h")
 end
 
-local function get_module_root()
-    local filepath = vim.api.nvim_buf_get_name(0)
-    local dir = vim.fn.fnamemodify(filepath, ":h")
-    while dir ~= "/" do
-        if vim.fn.filereadable(dir .. "/go.mod") == 1 then
-            return dir
-        end
-        dir = vim.fn.fnamemodify(dir, ":h")
-    end
-    return vim.fn.getcwd()
-end
-
 -- ════════════════════════════════════════════════════════════════════════════
 -- Build & Run
 -- ════════════════════════════════════════════════════════════════════════════
 
 -- GoBuild: go build
 vim.api.nvim_buf_create_user_command(0, "GoBuild", function(opts)
-    local args = opts.args ~= "" and opts.args or "./..."
-    notify("Building: go build " .. args)
-    run_cmd({ "go", "build", args }, {
-        cwd = get_module_root(),
+    local args = #opts.fargs > 0 and opts.fargs or { "./..." }
+    notify("Building: go build " .. table.concat(args, " "))
+    runner.run({ "go", "build", unpack(args) }, {
+        cwd = root(),
+        quickfix = true,
         on_exit = function(result)
             if result.code == 0 then
                 notify("Build successful")
@@ -56,22 +36,22 @@ vim.api.nvim_buf_create_user_command(0, "GoBuild", function(opts)
             end
         end,
     })
-end, { nargs = "?", desc = "go build" })
+end, { nargs = "*", desc = "go build" })
 
 -- GoRun: go run
 vim.api.nvim_buf_create_user_command(0, "GoRun", function(opts)
     local args = opts.args ~= "" and opts.args or "."
     local cmd_str = "go run " .. args
     -- Use terminal for interactive output
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal(cmd_str, root())
 end, { nargs = "?", desc = "go run" })
 
 -- GoGenerate: go generate
 vim.api.nvim_buf_create_user_command(0, "GoGenerate", function(opts)
-    local args = opts.args ~= "" and opts.args or "./..."
-    notify("Running: go generate " .. args)
-    run_cmd({ "go", "generate", args }, {
-        cwd = get_module_root(),
+    local args = #opts.fargs > 0 and opts.fargs or { "./..." }
+    notify("Running: go generate " .. table.concat(args, " "))
+    runner.run({ "go", "generate", unpack(args) }, {
+        cwd = root(),
         on_exit = function(result)
             if result.code == 0 then
                 notify("Generate completed")
@@ -81,7 +61,7 @@ vim.api.nvim_buf_create_user_command(0, "GoGenerate", function(opts)
             end
         end,
     })
-end, { nargs = "?", desc = "go generate" })
+end, { nargs = "*", desc = "go generate" })
 
 -- ════════════════════════════════════════════════════════════════════════════
 -- Testing
@@ -91,7 +71,7 @@ end, { nargs = "?", desc = "go generate" })
 vim.api.nvim_buf_create_user_command(0, "GoTest", function(opts)
     local args = opts.args ~= "" and opts.args or "./..."
     local cmd_str = "go test -v " .. args
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal(cmd_str, root())
 end, { nargs = "?", desc = "go test" })
 
 -- GoTestFunc: test function under cursor
@@ -116,22 +96,20 @@ vim.api.nvim_buf_create_user_command(0, "GoTestFunc", function()
     end
 
     local pkg = get_package_path()
-    local cmd_str = string.format("go test -v -run ^%s$ %s", func_name, pkg)
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal({ "go", "test", "-v", "-run", "^" .. func_name .. "$", "." }, pkg)
 end, { desc = "Test function under cursor" })
 
 -- GoTestFile: test current file
 vim.api.nvim_buf_create_user_command(0, "GoTestFile", function()
     local pkg = get_package_path()
-    local cmd_str = "go test -v " .. pkg
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal({ "go", "test", "-v", "." }, pkg)
 end, { desc = "Test current package" })
 
 -- GoTestCover: test with coverage
 vim.api.nvim_buf_create_user_command(0, "GoCoverage", function(opts)
     local args = opts.args ~= "" and opts.args or "./..."
     local cmd_str = "go test -coverprofile=coverage.out " .. args .. " && go tool cover -html=coverage.out"
-    vim.cmd("split | terminal " .. cmd_str)
+    runner.terminal(cmd_str, root())
 end, { nargs = "?", desc = "go test with coverage" })
 
 -- ════════════════════════════════════════════════════════════════════════════
@@ -141,8 +119,8 @@ end, { nargs = "?", desc = "go test with coverage" })
 -- GoModTidy: go mod tidy
 vim.api.nvim_buf_create_user_command(0, "GoModTidy", function()
     notify("Running: go mod tidy")
-    run_cmd({ "go", "mod", "tidy" }, {
-        cwd = get_module_root(),
+    runner.run({ "go", "mod", "tidy" }, {
+        cwd = root(),
         on_exit = function(result)
             if result.code == 0 then
                 notify("go mod tidy completed")
@@ -161,7 +139,7 @@ vim.api.nvim_buf_create_user_command(0, "GoModInit", function(opts)
         return
     end
     notify("Running: go mod init " .. opts.args)
-    run_cmd({ "go", "mod", "init", opts.args }, {
+    runner.run({ "go", "mod", "init", opts.args }, {
         on_exit = function(result)
             if result.code == 0 then
                 notify("go mod init completed")
@@ -180,8 +158,8 @@ vim.api.nvim_buf_create_user_command(0, "GoGet", function(opts)
         return
     end
     notify("Running: go get " .. opts.args)
-    run_cmd({ "go", "get", opts.args }, {
-        cwd = get_module_root(),
+    runner.run({ "go", "get", opts.args }, {
+        cwd = root(),
         on_exit = function(result)
             if result.code == 0 then
                 notify("go get completed")
@@ -199,10 +177,11 @@ end, { nargs = 1, desc = "go get <package>" })
 
 -- GoVet: go vet
 vim.api.nvim_buf_create_user_command(0, "GoVet", function(opts)
-    local args = opts.args ~= "" and opts.args or "./..."
-    notify("Running: go vet " .. args)
-    run_cmd({ "go", "vet", args }, {
-        cwd = get_module_root(),
+    local args = #opts.fargs > 0 and opts.fargs or { "./..." }
+    notify("Running: go vet " .. table.concat(args, " "))
+    runner.run({ "go", "vet", unpack(args) }, {
+        cwd = root(),
+        quickfix = true,
         on_exit = function(result)
             if result.code == 0 then
                 notify("go vet: no issues found")
@@ -211,14 +190,15 @@ vim.api.nvim_buf_create_user_command(0, "GoVet", function(opts)
             end
         end,
     })
-end, { nargs = "?", desc = "go vet" })
+end, { nargs = "*", desc = "go vet" })
 
 -- GoLint: golangci-lint run
 vim.api.nvim_buf_create_user_command(0, "GoLint", function(opts)
-    local args = opts.args ~= "" and opts.args or "./..."
-    notify("Running: golangci-lint run " .. args)
-    run_cmd({ "golangci-lint", "run", args }, {
-        cwd = get_module_root(),
+    local args = #opts.fargs > 0 and opts.fargs or { "./..." }
+    notify("Running: golangci-lint run " .. table.concat(args, " "))
+    runner.run({ "golangci-lint", "run", unpack(args) }, {
+        cwd = root(),
+        quickfix = true,
         on_exit = function(result)
             if result.code == 0 then
                 notify("golangci-lint: no issues found")
@@ -227,7 +207,7 @@ vim.api.nvim_buf_create_user_command(0, "GoLint", function(opts)
             end
         end,
     })
-end, { nargs = "?", desc = "golangci-lint run" })
+end, { nargs = "*", desc = "golangci-lint run" })
 
 -- GoDoc: open go doc in a split
 vim.api.nvim_buf_create_user_command(0, "GoDoc", function(opts)
@@ -240,7 +220,7 @@ vim.api.nvim_buf_create_user_command(0, "GoDoc", function(opts)
         end
         opts.args = word
     end
-    vim.cmd("split | terminal go doc " .. opts.args)
+    runner.terminal("go doc " .. opts.args, root())
 end, { nargs = "?", desc = "go doc <symbol>" })
 
 -- GoImpl: generate interface implementation stubs
@@ -298,7 +278,7 @@ vim.api.nvim_buf_create_user_command(0, "GoModernize", function()
     end
     vim.cmd("silent write")
     notify("GoModernize: running...")
-    run_cmd({
+    runner.run({
         "go", "run",
         "golang.org/x/tools/gopls/internal/analysis/modernize/cmd/modernize@latest",
         "-fix", filepath,
@@ -335,7 +315,7 @@ vim.api.nvim_buf_create_user_command(0, "GoAddTags", function(opts)
     local filepath = vim.api.nvim_buf_get_name(0)
     local line = vim.fn.line(".")
     vim.cmd("silent write")
-    local result = vim.fn.system(string.format("gomodifytags -file %s -line %d -add-tags %s", filepath, line, tags))
+    local result = vim.fn.system({ gomodifytags, "-file", filepath, "-line", tostring(line), "-add-tags", tags, "-w" })
     if vim.v.shell_error == 0 then
         vim.cmd("edit!")
         notify("Tags added: " .. tags)
@@ -355,7 +335,7 @@ vim.api.nvim_buf_create_user_command(0, "GoRemoveTags", function(opts)
     local filepath = vim.api.nvim_buf_get_name(0)
     local line = vim.fn.line(".")
     vim.cmd("silent write")
-    local result = vim.fn.system(string.format("gomodifytags -file %s -line %d -remove-tags %s", filepath, line, tags))
+    local result = vim.fn.system({ gomodifytags, "-file", filepath, "-line", tostring(line), "-remove-tags", tags, "-w" })
     if vim.v.shell_error == 0 then
         vim.cmd("edit!")
         notify("Tags removed: " .. tags)
@@ -374,7 +354,7 @@ vim.api.nvim_buf_create_user_command(0, "GoAlt", function()
         alt = filepath:gsub("%.go$", "_test.go")
     end
     if vim.fn.filereadable(alt) == 1 then
-        vim.cmd("edit " .. alt)
+        vim.cmd.edit(vim.fn.fnameescape(alt))
     else
         notify("Alt file not found: " .. alt, vim.log.levels.WARN)
     end
@@ -390,7 +370,7 @@ vim.api.nvim_buf_create_user_command(0, "GoAltV", function()
         alt = filepath:gsub("%.go$", "_test.go")
     end
     if vim.fn.filereadable(alt) == 1 then
-        vim.cmd("vsplit " .. alt)
+        vim.cmd.vsplit(vim.fn.fnameescape(alt))
     else
         notify("Alt file not found: " .. alt, vim.log.levels.WARN)
     end
